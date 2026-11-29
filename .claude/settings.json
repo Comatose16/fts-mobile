@@ -1,5 +1,14 @@
 {
-  "enabledPlugins": {
-    "expo@claude-plugins-official": true
+  "permissions": {
+    "allow": [
+      "Bash(npx tsc*)",
+      "Bash(npm test*)",
+      "Bash(npx expo*)",
+      "Bash(git diff --staged*)"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Read(.env)"
+    ]
   }
 }
