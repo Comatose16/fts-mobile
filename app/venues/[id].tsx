@@ -42,8 +42,14 @@ export default function VenueDetailScreen() {
   const venueId = Number(id);
 
   const { mode, theme } = useTheme();
-  const { coordinates } = useLocation();
-  const { getLiveVenueById, refreshAll, now } = useVenues();
+  const { coordinates, status: locationStatus } = useLocation();
+  const {
+    getLiveVenueById,
+    refreshAll,
+    isLoadingLive,
+    hasLoadedLiveOnce,
+    now,
+  } = useVenues();
 
   // Primary source: live venue pulled from GET /api/v1/venues/live.
   const cachedLiveVenue = Number.isFinite(venueId)
@@ -58,6 +64,11 @@ export default function VenueDetailScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const venue = cachedLiveVenue ?? fallbackVenue;
+  const isWaitingForLive =
+    !cachedLiveVenue &&
+    (locationStatus === 'checking' ||
+      ((locationStatus === 'gps' || locationStatus === 'neighborhood') &&
+        (isLoadingLive || !hasLoadedLiveOnce)));
 
   const loadFallback = useCallback(
     async (signal?: AbortSignal) => {
@@ -96,15 +107,19 @@ export default function VenueDetailScreen() {
       setError(null);
       return;
     }
+    if (isWaitingForLive) {
+      return;
+    }
     const controller = new AbortController();
     loadFallback(controller.signal);
     return () => controller.abort();
-  }, [cachedLiveVenue, loadFallback]);
+  }, [cachedLiveVenue, isWaitingForLive, loadFallback]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
-    await refreshAll();
-    if (!getLiveVenueById(venueId)) {
+    const freshLiveVenues = await refreshAll();
+    const foundInLive = freshLiveVenues.some((item) => item.id === venueId);
+    if (!foundInLive) {
       await loadFallback();
     }
     setIsRefreshing(false);
@@ -192,7 +207,7 @@ export default function VenueDetailScreen() {
         </Pressable>
       </View>
 
-      {isLoadingFallback && !venue ? (
+      {(isLoadingFallback || isWaitingForLive) && !venue ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" color={theme.accentFill} />
         </View>
@@ -358,6 +373,7 @@ export default function VenueDetailScreen() {
                 }}
               >
                 <Marker
+                  key={mode}
                   coordinate={{
                     latitude: venue.latitude,
                     longitude: venue.longitude,

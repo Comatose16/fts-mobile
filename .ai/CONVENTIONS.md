@@ -2,10 +2,10 @@
 
 ## React Native & Expo Rules
 - **Primitives Only:** Always use React Native components (`View`, `Text`, `Pressable`, `FlatList`, `Modal`, `SafeAreaView`) and NativeWind `className` utilities. Never use HTML elements (`div`, `span`, `button`, `p`) or Vite/React DOM libraries.
-- **Navigation & Deep Links:** Use Expo Router (`expo-router`) in `app/`. Every detail screen (`app/venues/[id].tsx`) must fetch its own data via `GET /api/v1/venues/{id}/live` rather than relying on passed navigation state so deep links and app resumes never break.
-- **Type Safety:** Keep API interfaces in `src/types/venue.ts` aligned with `fts-venue-service` OpenAPI schemas (`/v3/api-docs`). Never use `any`.
+- **Navigation & Deep Links:** Use Expo Router (`expo-router`) in `app/`. Live venues and specials are populated from `GET /api/v1/venues/live` via `VenuesContext`; `app/venues/[id].tsx` reads the selected venue from that live feed and falls back to `GET /api/v1/venues/{id}` + `GET /api/v1/venues/{id}/events` if a deep link or Nearby selection is not currently in the `/live` payload.
+- **Type Safety:** Keep API interfaces in `src/types/api.ts` aligned with `fts-venue-service` OpenAPI schemas (`/v3/api-docs`). Never use `any`.
 
-## Design System & Business Logic (`src/theme.ts`)
+## Design System & Business Logic (`src/theme/theme.ts`)
 - **Typography:** Load `Anton` (display headers, venue names, distance figures) and `Public Sans` (body copy, pills, metadata) via `expo-font`.
 - **Color Palette:**
     - Dark Theme (Default): Near-black canvas `#0D0C0A`, elevated card `#161512`, subtle border `#262420`, primary text `#FAF9F5`, muted text `#9C988E`.

@@ -1,5 +1,11 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocation } from '../src/context/LocationContext';
@@ -25,14 +31,18 @@ export default function OnboardingScreen() {
   };
 
   return (
-    <View
-      className="flex-1 justify-between"
-      style={{
-        backgroundColor: '#0D0B0A',
-        paddingTop: Math.max(insets.top + 22, 54),
-        paddingBottom: Math.max(insets.bottom + 20, 36),
-      }}
-    >
+    <View className="flex-1" style={{ backgroundColor: '#0D0B0A' }}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: 'space-between',
+          paddingTop: Math.max(insets.top + 22, 54),
+          paddingBottom: Math.max(insets.bottom + 20, 36),
+          gap: 24,
+        }}
+      >
       {/* Wordmark */}
       <View className="flex-row items-center px-7" style={{ gap: 9 }}>
         <BoltIcon size={22} color="#F2A541" filled />
@@ -163,6 +173,7 @@ export default function OnboardingScreen() {
           {'Used only to search for spots near you.\nNo account, no location history.'}
         </Text>
       </View>
+      </ScrollView>
 
       <NeighborhoodPickerModal
         visible={pickerVisible}

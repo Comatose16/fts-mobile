@@ -29,7 +29,7 @@ export function getSpecialUrgency(
   const diffMs = endMs - now.getTime();
   const minutesRemaining = Math.max(0, Math.ceil(diffMs / 60_000));
   const isEndingSoon =
-    minutesRemaining > 0 && minutesRemaining <= ENDING_SOON_THRESHOLD_MINUTES;
+    diffMs > 0 && minutesRemaining < ENDING_SOON_THRESHOLD_MINUTES;
 
   return {
     isEndingSoon,
@@ -52,15 +52,28 @@ export function isSpecialCurrentlyRunning(
 
 /**
  * Picks the headline special for a venue card or map pin:
- * ending-soon specials take top priority, then whichever ends soonest.
+ * prefers specials matching the active client filter, then ending-soon specials,
+ * then whichever ends soonest.
  */
 export function pickPrimarySpecial(
   specials: SpecialResponse[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  activeFilter: SpecialFilter = 'ALL'
 ): SpecialResponse | null {
   if (specials.length === 0) return null;
 
-  return [...specials].sort((a, b) => {
+  const matching =
+    activeFilter === 'ALL'
+      ? specials
+      : specials.filter((special) =>
+          activeFilter === 'ENDING_SOON'
+            ? getSpecialUrgency(special, now).isEndingSoon
+            : special.type === activeFilter
+        );
+
+  const pool = matching.length > 0 ? matching : specials;
+
+  return [...pool].sort((a, b) => {
     const urgA = getSpecialUrgency(a, now);
     const urgB = getSpecialUrgency(b, now);
     if (urgA.isEndingSoon !== urgB.isEndingSoon) {
@@ -68,6 +81,46 @@ export function pickPrimarySpecial(
     }
     return Date.parse(a.endTime) - Date.parse(b.endTime);
   })[0];
+}
+
+/**
+ * Drops specials whose endTime has already elapsed as the local clock advances,
+ * and omits venues that no longer have any active specials running.
+ */
+export function pruneExpiredLiveVenues(
+  venues: LiveVenueResponse[],
+  now: Date = new Date()
+): LiveVenueResponse[] {
+  const nowMs = now.getTime();
+  const activeVenues: LiveVenueResponse[] = [];
+
+  for (const venue of venues) {
+    const activeSpecials = venue.specials.filter((special) => {
+      const endMs = Date.parse(special.endTime);
+      return Number.isNaN(endMs) || endMs > nowMs;
+    });
+    if (activeSpecials.length > 0) {
+      activeVenues.push(
+        activeSpecials.length === venue.specials.length
+          ? venue
+          : { ...venue, specials: activeSpecials }
+      );
+    }
+  }
+
+  return activeVenues;
+}
+
+/**
+ * Defensive nearest-first sort by distanceMiles (tie-breaking on distanceMeters).
+ */
+export function sortVenuesByDistance<
+  T extends { distanceMiles: number; distanceMeters: number },
+>(venues: T[]): T[] {
+  return [...venues].sort(
+    (a, b) =>
+      a.distanceMiles - b.distanceMiles || a.distanceMeters - b.distanceMeters
+  );
 }
 
 /**
@@ -97,9 +150,10 @@ export function filterLiveVenues(
  */
 export function extractMapPinLabel(
   venue: LiveVenueResponse,
-  now: Date = new Date()
+  now: Date = new Date(),
+  activeFilter: SpecialFilter = 'ALL'
 ): { label: string; isEndingSoon: boolean } {
-  const primary = pickPrimarySpecial(venue.specials, now);
+  const primary = pickPrimarySpecial(venue.specials, now, activeFilter);
   if (!primary) {
     return { label: 'LIVE', isEndingSoon: false };
   }

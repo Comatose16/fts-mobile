@@ -11,6 +11,7 @@ import {
   buildDirectionsUrl,
   extractMapPinLabel,
   formatDistanceMiles,
+  getNextWiderRadius,
   getShortVenueName,
   getSpecialUrgency,
   pickPrimarySpecial,
@@ -21,6 +22,7 @@ import {
   DrinkIcon,
   MapPinIcon,
   NavigationIcon,
+  RadiusIcon,
 } from './Icons';
 import { ListMapToggle } from './ListMapToggle';
 import { UrgencyBadge } from './UrgencyBadge';
@@ -53,9 +55,14 @@ export function MapViewCanvas({
 }: MapViewCanvasProps) {
   const { mode, theme } = useTheme();
   const insets = useSafeAreaInsets();
-  const { coordinates, locationLabel } = useLocation();
+  const { coordinates, locationLabel, status: locationStatus } = useLocation();
   const {
     radiusInMiles,
+    setRadiusInMiles,
+    activeFilter,
+    setActiveFilter,
+    liveVenues,
+    isLoadingLive,
     now,
     openFilterSheet,
     openNeighborhoodModal,
@@ -97,11 +104,17 @@ export function MapViewCanvas({
   );
 
   const selectedPrimary = selectedVenue
-    ? pickPrimarySpecial(selectedVenue.specials, now)
+    ? pickPrimarySpecial(selectedVenue.specials, now, activeFilter)
     : null;
   const selectedUrgency = selectedPrimary
     ? getSpecialUrgency(selectedPrimary, now)
     : null;
+
+  const hasActiveFilter = activeFilter !== 'ALL';
+  const showEmptyBanner = !isLoadingLive && venues.length === 0;
+  const filteredOut = hasActiveFilter && liveVenues.length > 0;
+  const nextRadius = getNextWiderRadius(radiusInMiles);
+  const canWiden = nextRadius > radiusInMiles;
 
   const handleRecenter = () => {
     mapRef.current?.animateToRegion(initialRegion, 350);
@@ -120,7 +133,7 @@ export function MapViewCanvas({
         initialRegion={initialRegion}
         userInterfaceStyle={mode}
         customMapStyle={mode === 'dark' ? DARK_MAP_STYLE : LIGHT_MAP_STYLE}
-        showsUserLocation
+        showsUserLocation={locationStatus === 'gps'}
         showsMyLocationButton={false}
         showsCompass={false}
         toolbarEnabled={false}
@@ -136,17 +149,18 @@ export function MapViewCanvas({
 
         {venues.map((venue) => {
           const isSelected = venue.id === selectedId;
-          const pin = extractMapPinLabel(venue, now);
+          const pin = extractMapPinLabel(venue, now, activeFilter);
           const bgColor = isSelected
             ? theme.selectedPinBg
             : pin.isEndingSoon
               ? theme.urgentFill
               : theme.accentFill;
           const fgColor = isSelected ? theme.selectedPinInk : theme.accentInk;
+          const markerKey = `${venue.id}-${isSelected ? 'sel' : pin.label}-${pin.isEndingSoon ? 'u' : 'n'}-${mode}`;
 
           return (
             <Marker
-              key={venue.id}
+              key={markerKey}
               coordinate={{
                 latitude: venue.latitude,
                 longitude: venue.longitude,
@@ -235,10 +249,14 @@ export function MapViewCanvas({
 
           <Pressable
             onPress={openFilterSheet}
+            accessibilityRole="button"
+            accessibilityLabel={`Search radius ${radiusInMiles} miles. Open filters`}
             className="items-center justify-center rounded-[11px] px-[13px]"
             style={{
               height: 36,
               backgroundColor: theme.surfaceRaised,
+              borderWidth: 1,
+              borderColor: hasActiveFilter ? theme.accentFill : 'transparent',
             }}
           >
             <Text
@@ -269,7 +287,7 @@ export function MapViewCanvas({
         accessibilityLabel="Recenter map"
         className="absolute right-5 items-center justify-center rounded-full"
         style={{
-          bottom: selectedVenue ? 248 : 24,
+          bottom: selectedVenue ? 248 : showEmptyBanner ? 176 : 24,
           width: 46,
           height: 46,
           backgroundColor: theme.surfaceTranslucent,
@@ -444,6 +462,98 @@ export function MapViewCanvas({
               <NavigationIcon size={18} color={theme.accent} />
             </Pressable>
           </View>
+        </View>
+      ) : showEmptyBanner ? (
+        <View
+          className="absolute bottom-0 left-0 right-0 rounded-t-[22px] px-5 pt-4 pb-5"
+          style={{
+            backgroundColor: theme.surface,
+            borderTopWidth: 1,
+            borderTopColor: theme.border,
+            gap: 12,
+          }}
+        >
+          <View>
+            <Text
+              style={{
+                fontFamily: FONTS.display,
+                fontSize: 20,
+                letterSpacing: 0.3,
+                color: theme.textPrimary,
+              }}
+            >
+              {filteredOut
+                ? 'NO MATCHING SPOTS ON MAP'
+                : 'NOTHING POURING IN THIS RADIUS'}
+            </Text>
+            <Text
+              style={{
+                marginTop: 4,
+                fontFamily: FONTS.regular,
+                fontSize: 13.5,
+                color: theme.textMuted,
+              }}
+            >
+              {filteredOut
+                ? `${liveVenues.length} live ${liveVenues.length === 1 ? 'spot is' : 'spots are'} hidden by your active filter.`
+                : `No live specials within ${radiusInMiles} ${radiusInMiles === 1 ? 'mile' : 'miles'} right now.`}
+            </Text>
+          </View>
+
+          {filteredOut ? (
+            <Pressable
+              onPress={() => setActiveFilter('ALL')}
+              accessibilityRole="button"
+              className="items-center justify-center rounded-[13px]"
+              style={{ height: 48, backgroundColor: theme.accentFill }}
+            >
+              <Text
+                style={{
+                  fontFamily: FONTS.bold,
+                  fontSize: 15,
+                  color: theme.accentInk,
+                }}
+              >
+                Show all {liveVenues.length} live{' '}
+                {liveVenues.length === 1 ? 'spot' : 'spots'}
+              </Text>
+            </Pressable>
+          ) : canWiden ? (
+            <Pressable
+              onPress={() => setRadiusInMiles(nextRadius)}
+              accessibilityRole="button"
+              className="flex-row items-center justify-center rounded-[13px]"
+              style={{ height: 48, gap: 8, backgroundColor: theme.accentFill }}
+            >
+              <RadiusIcon size={16} color={theme.accentInk} strokeWidth={2.4} />
+              <Text
+                style={{
+                  fontFamily: FONTS.bold,
+                  fontSize: 15,
+                  color: theme.accentInk,
+                }}
+              >
+                Widen to {nextRadius} miles
+              </Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={openFilterSheet}
+              accessibilityRole="button"
+              className="items-center justify-center rounded-[13px]"
+              style={{ height: 48, backgroundColor: theme.accentFill }}
+            >
+              <Text
+                style={{
+                  fontFamily: FONTS.bold,
+                  fontSize: 15,
+                  color: theme.accentInk,
+                }}
+              >
+                Adjust filters
+              </Text>
+            </Pressable>
+          )}
         </View>
       ) : null}
     </View>

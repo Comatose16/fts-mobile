@@ -85,7 +85,9 @@ export default function NearbyTabScreen() {
             {nearbyError}
           </Text>
           <Pressable
-            onPress={refreshAll}
+            onPress={() => {
+              void refreshAll();
+            }}
             className="mt-4 items-center justify-center rounded-[14px] px-6"
             style={{ height: 46, backgroundColor: theme.accentFill }}
           >
@@ -118,7 +120,9 @@ export default function NearbyTabScreen() {
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
-              onRefresh={refreshAll}
+              onRefresh={() => {
+                void refreshAll();
+              }}
               tintColor={theme.accentFill}
             />
           }

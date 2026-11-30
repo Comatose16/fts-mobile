@@ -9,5 +9,5 @@ Before proposing plans or editing code, read and enforce:
 
 ## Execution Rules
 - Use React Native primitives (`View`, `Text`, `Pressable`, `FlatList`) and NativeWind classes—never web HTML tags.
-- Ensure `app/venues/[id].tsx` fetches directly from `GET /api/v1/venues/{id}/live` so deep links and app resumes work independently.
+- Source live venues and specials from `GET /api/v1/venues/live` via `VenuesContext`; ensure `app/venues/[id].tsx` waits for `/live` before falling back to `GET /api/v1/venues/{id}` + `GET /api/v1/venues/{id}/events` for non-live venues or deep links.
 - Run `npx tsc --noEmit` after code edits to confirm zero TypeScript errors.

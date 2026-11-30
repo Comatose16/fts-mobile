@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { FONTS } from '../theme/theme';
-import type { LiveVenueResponse } from '../types/api';
+import type { LiveVenueResponse, SpecialFilter } from '../types/api';
 import {
   formatDistanceMiles,
   getSpecialUrgency,
@@ -14,12 +14,18 @@ import { UrgencyBadge } from './UrgencyBadge';
 interface LiveVenueCardProps {
   venue: LiveVenueResponse;
   now: Date;
+  activeFilter?: SpecialFilter;
   onPress: () => void;
 }
 
-export function LiveVenueCard({ venue, now, onPress }: LiveVenueCardProps) {
+export function LiveVenueCard({
+  venue,
+  now,
+  activeFilter = 'ALL',
+  onPress,
+}: LiveVenueCardProps) {
   const { theme } = useTheme();
-  const primary = pickPrimarySpecial(venue.specials, now);
+  const primary = pickPrimarySpecial(venue.specials, now, activeFilter);
   const urgency = primary ? getSpecialUrgency(primary, now) : null;
   const isEndingSoon = urgency?.isEndingSoon ?? false;
   const extraCount = Math.max(0, venue.specials.length - 1);

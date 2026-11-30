@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -12,12 +12,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVenues } from '../../src/context/VenuesContext';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { FONTS } from '../../src/theme/theme';
+import type { SpecialFilter } from '../../src/types/api';
 import { formatClockTime } from '../../src/utils/specials';
 import { TopBar } from '../../src/components/TopBar';
-import { ListMapToggle, type ViewMode } from '../../src/components/ListMapToggle';
+import { ListMapToggle } from '../../src/components/ListMapToggle';
 import { LiveVenueCard } from '../../src/components/LiveVenueCard';
 import { EmptyLiveState } from '../../src/components/EmptyLiveState';
-import { MapViewCanvas } from '../../src/components/MapViewCanvas';
+
+const ACTIVE_FILTER_LABELS: Record<Exclude<SpecialFilter, 'ALL'>, string> = {
+  HAPPY_HOUR: 'Happy hour',
+  SPECIAL: 'Specials',
+  ENDING_SOON: 'Ending soon',
+};
 
 export default function LiveNowScreen() {
   const router = useRouter();
@@ -38,21 +44,9 @@ export default function LiveNowScreen() {
     refreshAll,
   } = useVenues();
 
-  const [viewMode, setViewMode] = useState<ViewMode>('list');
-
   const navigateToVenue = (venueId: number) => {
     router.push(`/venues/${venueId}`);
   };
-
-  if (viewMode === 'map') {
-    return (
-      <MapViewCanvas
-        venues={filteredLiveVenues}
-        onSwitchToList={() => setViewMode('list')}
-        onSelectVenueDetail={navigateToVenue}
-      />
-    );
-  }
 
   const spotCount = filteredLiveVenues.length;
   const clockLabel = formatClockTime(now);
@@ -62,6 +56,9 @@ export default function LiveNowScreen() {
       : `Nothing running within ${radiusInMiles} ${radiusInMiles === 1 ? 'mile' : 'miles'} · ${clockLabel}`;
 
   const showEmpty = !isLoadingLive && !liveError && spotCount === 0;
+  const activeFilterLabel =
+    activeFilter !== 'ALL' ? ACTIVE_FILTER_LABELS[activeFilter] : null;
+  const isUrgentFilter = activeFilter === 'ENDING_SOON';
 
   return (
     <View
@@ -118,9 +115,61 @@ export default function LiveNowScreen() {
           {subtitle}
         </Text>
 
+        {activeFilterLabel ? (
+          <View className="flex-row items-center" style={{ marginTop: 10 }}>
+            <Pressable
+              onPress={() => setActiveFilter('ALL')}
+              accessibilityRole="button"
+              accessibilityLabel={`Clear ${activeFilterLabel} filter`}
+              className="flex-row items-center rounded-full px-3"
+              style={{
+                height: 30,
+                gap: 8,
+                backgroundColor: isUrgentFilter
+                  ? theme.endingSoonBg
+                  : theme.happyHourBg,
+                borderWidth: 1,
+                borderColor: isUrgentFilter
+                  ? theme.urgentBorder
+                  : theme.accentFill,
+              }}
+            >
+              <Text
+                style={{
+                  fontFamily: FONTS.bold,
+                  fontSize: 12,
+                  color: isUrgentFilter
+                    ? theme.endingSoonText
+                    : theme.happyHourText,
+                }}
+              >
+                Filter: {activeFilterLabel}
+              </Text>
+              <Text
+                style={{
+                  fontFamily: FONTS.bold,
+                  fontSize: 12,
+                  color: isUrgentFilter
+                    ? theme.endingSoonText
+                    : theme.happyHourText,
+                }}
+              >
+                ×
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {!showEmpty ? (
           <View style={{ marginTop: 18 }}>
-            <ListMapToggle value={viewMode} onChange={setViewMode} />
+            <ListMapToggle
+              value="list"
+              onChange={(next) => {
+                if (next === 'map') {
+                  router.navigate('/(tabs)/map');
+                }
+              }}
+            />
           </View>
         ) : null}
       </View>
@@ -150,7 +199,9 @@ export default function LiveNowScreen() {
             {liveError}
           </Text>
           <Pressable
-            onPress={refreshAll}
+            onPress={() => {
+              void refreshAll();
+            }}
             className="mt-5 items-center justify-center rounded-[14px] px-6"
             style={{ height: 48, backgroundColor: theme.accentFill }}
           >
@@ -204,7 +255,9 @@ export default function LiveNowScreen() {
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
-              onRefresh={refreshAll}
+              onRefresh={() => {
+                void refreshAll();
+              }}
               tintColor={theme.accentFill}
             />
           }
@@ -212,6 +265,7 @@ export default function LiveNowScreen() {
             <LiveVenueCard
               venue={item}
               now={now}
+              activeFilter={activeFilter}
               onPress={() => navigateToVenue(item.id)}
             />
           )}

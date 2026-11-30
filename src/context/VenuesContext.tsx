@@ -7,14 +7,21 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
 import { fetchLiveVenues, fetchNearbyVenues } from '../api/venues';
 import type {
   LiveVenueResponse,
   NearbyVenueResponse,
   SpecialFilter,
 } from '../types/api';
-import { filterLiveVenues } from '../utils/specials';
+import {
+  filterLiveVenues,
+  pruneExpiredLiveVenues,
+  sortVenuesByDistance,
+} from '../utils/specials';
 import { useLocation } from './LocationContext';
+
+const FOREGROUND_REFRESH_THRESHOLD_MS = 60_000;
 
 interface VenuesContextValue {
   radiusInMiles: number;
@@ -27,6 +34,7 @@ interface VenuesContextValue {
   isLoadingLive: boolean;
   isLoadingNearby: boolean;
   isRefreshing: boolean;
+  hasLoadedLiveOnce: boolean;
   liveError: string | null;
   nearbyError: string | null;
   now: Date;
@@ -36,7 +44,7 @@ interface VenuesContextValue {
   isNeighborhoodModalOpen: boolean;
   openNeighborhoodModal: () => void;
   closeNeighborhoodModal: () => void;
-  refreshAll: () => Promise<void>;
+  refreshAll: () => Promise<LiveVenueResponse[]>;
   getLiveVenueById: (id: number) => LiveVenueResponse | undefined;
 }
 
@@ -48,12 +56,13 @@ export function VenuesProvider({ children }: { children: React.ReactNode }) {
   const [radiusInMiles, setRadiusState] = useState<number>(5);
   const [activeFilter, setActiveFilter] = useState<SpecialFilter>('ALL');
 
-  const [liveVenues, setLiveVenues] = useState<LiveVenueResponse[]>([]);
+  const [rawLiveVenues, setRawLiveVenues] = useState<LiveVenueResponse[]>([]);
   const [nearbyVenues, setNearbyVenues] = useState<NearbyVenueResponse[]>([]);
 
   const [isLoadingLive, setIsLoadingLive] = useState<boolean>(false);
   const [isLoadingNearby, setIsLoadingNearby] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [hasLoadedLiveOnce, setHasLoadedLiveOnce] = useState<boolean>(false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [nearbyError, setNearbyError] = useState<string | null>(null);
 
@@ -63,6 +72,9 @@ export function VenuesProvider({ children }: { children: React.ReactNode }) {
 
   const [now, setNow] = useState<Date>(() => new Date());
   const abortRef = useRef<AbortController | null>(null);
+  const lastFetchedAtRef = useRef<number>(0);
+  const appStateRef = useRef<string>(AppState.currentState ?? 'active');
+  const liveVenuesRef = useRef<LiveVenueResponse[]>([]);
 
   // Keep countdown badges ("46 min left") and header clock fresh every 30s.
   useEffect(() => {
@@ -78,14 +90,17 @@ export function VenuesProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadVenues = useCallback(
-    async (opts?: { refreshing?: boolean }) => {
+    async (opts?: {
+      refreshing?: boolean;
+      silent?: boolean;
+    }): Promise<LiveVenueResponse[]> => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
 
       if (opts?.refreshing) {
         setIsRefreshing(true);
-      } else {
+      } else if (!opts?.silent) {
         setIsLoadingLive(true);
         setIsLoadingNearby(true);
       }
@@ -106,10 +121,19 @@ export function VenuesProvider({ children }: { children: React.ReactNode }) {
         fetchNearbyVenues(query, controller.signal),
       ]);
 
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        return liveVenuesRef.current;
+      }
+
+      const fetchedAt = new Date();
+      let nextLive = liveVenuesRef.current;
 
       if (liveResult.status === 'fulfilled') {
-        setLiveVenues(liveResult.value);
+        const sortedLive = sortVenuesByDistance(liveResult.value);
+        setRawLiveVenues(sortedLive);
+        nextLive = pruneExpiredLiveVenues(sortedLive, fetchedAt);
+        liveVenuesRef.current = nextLive;
+        lastFetchedAtRef.current = fetchedAt.getTime();
       } else {
         const message =
           liveResult.reason instanceof Error
@@ -119,7 +143,7 @@ export function VenuesProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (nearbyResult.status === 'fulfilled') {
-        setNearbyVenues(nearbyResult.value);
+        setNearbyVenues(sortVenuesByDistance(nearbyResult.value));
       } else {
         const message =
           nearbyResult.reason instanceof Error
@@ -128,10 +152,12 @@ export function VenuesProvider({ children }: { children: React.ReactNode }) {
         setNearbyError(message);
       }
 
-      setNow(new Date());
+      setHasLoadedLiveOnce(true);
+      setNow(fetchedAt);
       setIsLoadingLive(false);
       setIsLoadingNearby(false);
       setIsRefreshing(false);
+      return nextLive;
     },
     [coordinates.latitude, coordinates.longitude, radiusInMiles]
   );
@@ -146,9 +172,41 @@ export function VenuesProvider({ children }: { children: React.ReactNode }) {
     };
   }, [locationStatus, loadVenues]);
 
-  const refreshAll = useCallback(async () => {
-    await loadVenues({ refreshing: true });
+  // Refresh live specials automatically when returning to the app after >60s.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const wasBackgrounded =
+        appStateRef.current === 'background' ||
+        appStateRef.current === 'inactive';
+      appStateRef.current = nextState;
+
+      if (
+        wasBackgrounded &&
+        nextState === 'active' &&
+        (locationStatus === 'gps' || locationStatus === 'neighborhood')
+      ) {
+        setNow(new Date());
+        if (
+          Date.now() - lastFetchedAtRef.current >=
+          FOREGROUND_REFRESH_THRESHOLD_MS
+        ) {
+          void loadVenues({ silent: true });
+        }
+      }
+    });
+
+    return () => subscription.remove();
+  }, [locationStatus, loadVenues]);
+
+  const refreshAll = useCallback(async (): Promise<LiveVenueResponse[]> => {
+    return loadVenues({ refreshing: true });
   }, [loadVenues]);
+
+  const liveVenues = useMemo(() => {
+    const active = pruneExpiredLiveVenues(rawLiveVenues, now);
+    liveVenuesRef.current = active;
+    return active;
+  }, [rawLiveVenues, now]);
 
   const filteredLiveVenues = useMemo(
     () => filterLiveVenues(liveVenues, activeFilter, now),
@@ -183,6 +241,7 @@ export function VenuesProvider({ children }: { children: React.ReactNode }) {
       isLoadingLive,
       isLoadingNearby,
       isRefreshing,
+      hasLoadedLiveOnce,
       liveError,
       nearbyError,
       now,
@@ -205,6 +264,7 @@ export function VenuesProvider({ children }: { children: React.ReactNode }) {
       isLoadingLive,
       isLoadingNearby,
       isRefreshing,
+      hasLoadedLiveOnce,
       liveError,
       nearbyError,
       now,
