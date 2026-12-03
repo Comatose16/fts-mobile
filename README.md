@@ -30,6 +30,6 @@ Hyper-local Inglewood, CA mobile discovery app for live Happy Hours and Specials
 
 Configure `eas.json` profiles (`development`, `preview`, `production`) with each environment's `EXPO_PUBLIC_API_BASE_URL`:
 ```bash
-npx eas build --profile preview --platform ios
+npx eas build --profile preview --platform android
 npx eas build --profile production --platform all
 ```
